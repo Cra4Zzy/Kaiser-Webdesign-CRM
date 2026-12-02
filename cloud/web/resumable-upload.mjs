@@ -85,9 +85,24 @@ export class ResumableProjectUpload {
          backup.pathname!=='/storage/v1/upload/resumable')
         throw Error('Unsichere alternative Speicheradresse abgelehnt.');
     }
+    if(answer.proxy_endpoint!==undefined){
+      if(answer.proxy_endpoint!=='/api/project-files/tus?project='+this.projectId)
+        throw Error('Ungültiger CRM-Upload-Endpunkt.');
+    }
     return answer;
   }
   _url(location,endpoint) {
+    // When the ticket is proxied, the upload session must stay on the same origin.
+    if(endpoint.startsWith('/api/project-files/tus?project=')){
+      const u=new URL(location,'https://crm.invalid');
+      const expected='/api/project-files/tus';
+      if(!location.startsWith('/')||u.origin!=='https://crm.invalid'||u.pathname!==expected||
+         u.searchParams.get('project')!==String(this.projectId)||
+         !/^[a-zA-Z0-9_-]{10,256}$/.test(u.searchParams.get('id')||'')||
+         !/^[0-9]+$/.test(u.searchParams.get('expires')||'')||
+         !/^[a-f0-9]{64}$/.test(u.searchParams.get('sig')||''))throw Error('Ungültige CRM-Upload-Sitzung.');
+      return u.pathname+u.search;
+    }
     const resolved=new URL(location,endpoint);
     if(resolved.origin!==new URL(endpoint).origin || resolved.protocol!=='https:')
       throw Error('Ungültige Upload-Adresse.');
@@ -101,7 +116,7 @@ export class ResumableProjectUpload {
     const controller=new AbortController();
     this.controller=controller;
     try {
-      return await this.fetcher(url,{...options,credentials:'omit',signal:controller.signal});
+      return await this.fetcher(url,{...options,credentials:url.startsWith('/api/project-files/tus?')?'same-origin':'omit',signal:controller.signal});
     } catch(e) {
       if(this.paused)throw Error('Upload pausiert.');
       throw e;
@@ -130,13 +145,14 @@ export class ResumableProjectUpload {
       method:'POST',
       headers:{...this._headers(ticket),'Upload-Length':String(this.file.size),'Upload-Metadata':encoded}
     };
-    let endpoint=ticket.endpoint,response;
+    let endpoint=ticket.proxy_endpoint||ticket.endpoint,response;
+    if(ticket.proxy_endpoint)this.onState('proxy');
     try{response=await this._send(endpoint,options)}
     catch(e){
       if(this.paused)throw e;
       // Some networks block the direct *.storage.supabase.co host. The signed
       // upload token also works with the regular Supabase project hostname.
-      if(!(e instanceof TypeError)||!ticket.fallback_endpoint)throw e;
+      if(ticket.proxy_endpoint||!(e instanceof TypeError)||!ticket.fallback_endpoint)throw e;
       endpoint=ticket.fallback_endpoint;
       this.onState('alternate');
       try{response=await this._send(endpoint,options)}
@@ -164,9 +180,13 @@ export class ResumableProjectUpload {
         this._clear();previous=null;
         ticket=await this._signed();
       }
+      // Old browser sessions target external Storage; never try to resume them through the new proxy.
+      if(ticket.proxy_endpoint&&previous?.location&&!previous.location.startsWith('/api/project-files/tus?')){
+        this._clear();previous=null;
+      }
       let location=null,offset=0;
       if(previous?.location&&previous.path===ticket.path) {
-        location=this._url(previous.location,ticket.endpoint);
+        location=this._url(previous.location,ticket.proxy_endpoint||ticket.endpoint);
         try {
           const existingOffset=await this._readOffset(location,ticket);
           if(existingOffset===null)location=null;

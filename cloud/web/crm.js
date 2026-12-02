@@ -586,7 +586,7 @@ async function projectFilesEditor(id){
   input.disabled=true;
   try {
    if(!uploader||uploader.file!==file){
-    const {ResumableProjectUpload}=await import('/resumable-upload.mjs?v=3');
+    const {ResumableProjectUpload}=await import('/resumable-upload.mjs?v=4');
     uploader=new ResumableProjectUpload({
      file,projectId:id,memberId:actor,maxBytes,
      onProgress:setProgress,
@@ -594,6 +594,7 @@ async function projectFilesEditor(id){
       if(status==='starting'){progress.hidden=false;uploadStatus.textContent='Sicherer Upload wird vorbereitet …';}
       if(status==='uploading'){pause.hidden=false;}
       if(status==='alternate'){uploadStatus.textContent='Direkter Speicher nicht erreichbar · alternativer Weg wird versucht …';}
+      if(status==='proxy'){progress.hidden=false;uploadStatus.textContent='Sicherer Upload über Kaiser CRM wird gestartet …';}
       if(status==='paused'){pause.hidden=true;uploadStatus.textContent='Upload pausiert – mit „Fortsetzen“ weiterladen.';}
       if(status==='complete'){pause.hidden=true;bar.value=100;percentage.textContent='100 %';uploadStatus.textContent='Upload abgeschlossen.';}
       if(status==='error'){pause.hidden=true;}
