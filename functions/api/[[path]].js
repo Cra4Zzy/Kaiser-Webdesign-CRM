@@ -1,6 +1,7 @@
 import {command} from '../../pages/commands.mjs';
 import {importRows} from '../../pages/import.mjs';
 import {handleProjectFiles} from '../../pages/project-files.mjs';
+import {handleTusProxy} from '../../pages/tus-proxy.mjs';
 const COOKIE='__Host-kaiser_session';
 const err=(status,message)=>Object.assign(new Error(message),{status});
 const json=(body,status=200,headers={})=>new Response(JSON.stringify(body),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff',...headers}});
@@ -13,11 +14,11 @@ async function identity(c,req){let access=token(req);if(!access||access.length>3
 async function readBody(req){const length=Number(req.headers.get('Content-Length')||0);if(length>2_000_000)throw err(413,'Anfrage zu groß.');let t=await req.text();if(t.length>2_000_000)throw err(413,'Anfrage zu groß.');try{let p=JSON.parse(t);if(!p||typeof p!=='object'||Array.isArray(p))throw Error();return p}catch{throw err(400,'Ungültige Anfrage.');}}
 const download=(body,type,filename)=>new Response(body,{headers:{'Content-Type':type,'Content-Disposition':`attachment; filename="${filename}"`,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
 function csv(s){const quote=x=>'"'+String(x??'').replace(/^[\s]*[=+\-@\t\r]/,m=>"'"+m).replaceAll('"','""')+'"';const rows=[['Firma','Branche','Ort','Telefon','E-Mail','Website','Vorgang','Phase','Status','Nächster Kontakt']];for(const c of s.companies){let ds=s.deals.filter(d=>d.company_id===c.id);for(const d of ds.length?ds:[{}])rows.push([c.name,c.industry,c.city,c.phone,c.email,c.website,d.title,d.stage,d.disposition,d.next_follow_up]);}return '\ufeff'+rows.map(row=>row.map(quote).join(';')).join('\r\n');}
-export async function onRequest({request:req,env}){try{const u=new URL(req.url),path=u.pathname,method=req.method;if(method==='POST'&&req.headers.get('Origin')!==u.origin)throw err(403,'Ungültiger Anfrageursprung.');if(!['GET','POST'].includes(method))throw err(405,'Nicht erlaubt.');if(path!=='/api/login'&&path!=='/api/logout'&&!token(req))throw err(401,'Bitte erneut anmelden.');const c=config(env);
+export async function onRequest({request:req,env}){try{const u=new URL(req.url),path=u.pathname,method=req.method;if(['POST','PATCH'].includes(method)&&req.headers.get('Origin')!==u.origin)throw err(403,'Ungültiger Anfrageursprung.');if(!['GET','POST'].includes(method)&&!(path==='/api/project-files/tus'&&['PATCH','HEAD'].includes(method)))throw err(405,'Nicht erlaubt.');if(path!=='/api/login'&&path!=='/api/logout'&&!token(req))throw err(401,'Bitte erneut anmelden.');const c=config(env);
  if(path==='/api/login'&&method==='POST'){let p=await readBody(req),email=String(p.email??'').trim(),password=String(p.password??'');if(!email||!password||email.length>320||password.length>1024)throw err(400,'Bitte E-Mail und Passwort eingeben.');let {r,out}=await sup(c,'/auth/v1/token?grant_type=password',{method:'POST',data:{email,password}});if(!r.ok||!out.user?.id||!out.access_token)throw err(401,'Anmeldung fehlgeschlagen.');await rpc(c,'kaiser_pages_read',{p_uid:out.user.id,p_backup:false});if(!/^[\w.-]+$/.test(out.access_token)||out.access_token.length>3500)throw err(503,'Sitzung konnte nicht erstellt werden.');return json({ok:true},200,{'Set-Cookie':cookie(out.access_token,Math.min(3600,Number(out.expires_in)||3600))});}
  if(path==='/api/logout'&&method==='POST'){let access=token(req);if(access){try{await sup(c,'/auth/v1/logout?scope=local',{method:'POST',access})}catch{}}return json({ok:true},200,{'Set-Cookie':cookie('',0)});}
  const {uid}=await identity(c,req);
- if(path.startsWith('/api/project-files')){const snapshot=await rpc(c,'kaiser_pages_read',{p_uid:uid,p_backup:false});return handleProjectFiles({req,c,session:snapshot.session,projects:snapshot.projects,env});}
+ if(path.startsWith('/api/project-files')){const snapshot=await rpc(c,'kaiser_pages_read',{p_uid:uid,p_backup:false});if(path==='/api/project-files/tus')return handleTusProxy({req,c,session:snapshot.session,projects:snapshot.projects,env});return handleProjectFiles({req,c,session:snapshot.session,projects:snapshot.projects,env});}
  if(path==='/api/presence'&&method==='POST')return json(await rpc(c,'kaiser_team_presence',{p_uid:uid}));
  if(path==='/api/team/hub'&&method==='GET'){
    const raw=u.searchParams.get('before');
