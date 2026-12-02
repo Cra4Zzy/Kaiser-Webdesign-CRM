@@ -99,7 +99,7 @@ export class ResumableProjectUpload {
       if(!location.startsWith('/')||u.origin!=='https://crm.invalid'||u.pathname!==expected||
          u.searchParams.get('project')!==String(this.projectId)||
          !/^[a-zA-Z0-9_-]{10,256}$/.test(u.searchParams.get('id')||'')||
-         !/^\\d+$/.test(u.searchParams.get('expires')||'')||
+         !/^[0-9]+$/.test(u.searchParams.get('expires')||'')||
          !/^[a-f0-9]{64}$/.test(u.searchParams.get('sig')||''))throw Error('Ungültige CRM-Upload-Sitzung.');
       return u.pathname+u.search;
     }
