@@ -42,7 +42,11 @@ export async function handleTusProxy({req,c,projects,env={}}){
   if(!['POST','PATCH','HEAD'].includes(method))throw fail(405,'Methode nicht erlaubt.');
   const signature=req.headers.get('x-signature');
   if(!signature||signature.length>8000||signature.length<10)throw fail(400,'Sicheres Upload-Ticket fehlt.');
-  const headers=new Headers({'Tus-Resumable':'1.0.0','x-signature':signature});
+  // This is a trusted Cloudflare-to-Supabase connection. A new sb_secret_* key
+  // is NOT a JWT: send it via apikey only. Older service_role JWTs also support
+  // Authorization: Bearer, but never forward either key to the browser.
+  const headers=new Headers({'Tus-Resumable':'1.0.0','apikey':c.secret});
+  if(!c.secret.startsWith('sb_secret_'))headers.set('Authorization','Bearer '+c.secret);
   const base=c.url+TUS_PATH;
   let dest=base;
   if(method==='POST'){
@@ -96,7 +100,13 @@ export async function handleTusProxy({req,c,projects,env={}}){
   if(!response.ok){
    const status=response.status;
    let info='Supabase Storage: HTTP '+status;
-   try{const j=await response.json();if(typeof j?.message==='string')info+=' · '+j.message.slice(0,200)}catch{}
+   try{
+    const j=await response.json();
+    const detail=typeof j?.message==='string'?j.message:typeof j?.error==='string'?j.error:'';
+    const code=typeof j?.code==='string'?j.code:typeof j?.errorCode==='string'?j.errorCode:'';
+    if(code&&/^[a-zA-Z0-9_-]{1,60}$/.test(code))info+=' ('+code+')';
+    if(detail)info+=' · '+detail.replace(/[\u0000-\u001f]/g,' ').slice(0,180);
+   }catch{}
    throw fail(status>=400&&status<500?status:502,info);
   }
   response.body?.cancel();
