@@ -12,7 +12,7 @@ const bytes64 = value => {
 export const formatMegabytes = n => (n / (1024 * 1024)).toFixed(n >= 10 * 1024 * 1024 ? 0 : 1) + ' MB';
 
 export class ResumableProjectUpload {
-  constructor({file, projectId, memberId, maxBytes, fetcher = globalThis.fetch,
+  constructor({file, projectId, memberId, maxBytes, fetcher = (...args) => globalThis.fetch(...args),
     storage = globalThis.localStorage, onProgress = () => {}, onState = () => {}}) {
     if (!file || typeof file.slice !== 'function') throw Error('Bitte eine Datei auswählen.');
     if (!Number.isSafeInteger(Number(projectId)) || Number(projectId) < 1) throw Error('Projekt ungültig.');

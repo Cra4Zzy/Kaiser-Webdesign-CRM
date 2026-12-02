@@ -586,7 +586,7 @@ async function projectFilesEditor(id){
   input.disabled=true;
   try {
    if(!uploader||uploader.file!==file){
-    const {ResumableProjectUpload}=await import('/resumable-upload.mjs?v=1');
+    const {ResumableProjectUpload}=await import('/resumable-upload.mjs?v=2');
     uploader=new ResumableProjectUpload({
      file,projectId:id,memberId:actor,maxBytes,
      onProgress:setProgress,
