@@ -42,7 +42,11 @@ test('POST uploads using authenticated CRM origin and returns signed same-origin
   assert.match(loc,/sig=[a-f0-9]{64}/);
   const remote=m.calls.find(c=>c.path==='/storage/v1/upload/resumable');
   assert.equal(remote.method,'POST');
-  assert.equal(remote.headers.get('x-signature'),'signed_upload_token');
+  assert.equal(remote.headers.get('apikey'),env.SUPABASE_SECRET_KEY);
+  assert.equal(remote.headers.get('Authorization'),null,'New secret key must not be used as Bearer JWT');
+  assert.equal(remote.headers.get('x-signature'),null,'Do not forward invalid signed-JWS token to upstream');
+  assert.equal(result.headers.get('apikey'),null,'Never expose elevated key to browsers');
+  assert.equal(result.headers.get('Authorization'),null);
   assert.equal(remote.headers.get('Upload-Metadata'),meta());
  }finally{m.restore()}
 });
@@ -101,4 +105,43 @@ test('client uses same-origin proxy and session URL, not external Storage host',
  assert.equal(result.size,10);
  assert.equal(calls.filter(c=>c.url.includes('supabase.co')).length,0);
  assert.equal(calls.filter(c=>c.url.startsWith('/api/project-files/tus')&&c.opts.credentials==='same-origin').length,2);
+});
+
+test('all TUS HEAD and PATCH upstream requests authenticate with private key',async()=>{
+ const m=mockStorage();
+ try{
+  const created=await onRequest({env,request:req('/api/project-files/tus?project=11','POST',{
+   'x-signature':'signed_upload_token','Upload-Length':'10','Upload-Metadata':meta()
+  })});
+  const loc=created.headers.get('Location');
+  await onRequest({env,request:req(loc,'HEAD',{'x-signature':'signed_upload_token'})});
+  await onRequest({env,request:req(loc,'PATCH',{'x-signature':'signed_upload_token','Upload-Offset':'0','Content-Type':'application/offset+octet-stream'},new Uint8Array(10))});
+  const storage=m.calls.filter(c=>c.path.startsWith('/storage/v1/upload/resumable'));
+  assert.equal(storage.length,3);
+  for(const call of storage){
+   assert.equal(call.headers.get('apikey'),env.SUPABASE_SECRET_KEY);
+   assert.equal(call.headers.get('x-signature'),null);
+   assert.equal(call.headers.get('Authorization'),null);
+  }
+ }finally{m.restore()}
+});
+test('upstream storage error details are passed through to upload client',async()=>{
+ const old=globalThis.fetch;
+ globalThis.fetch=async (url,options)=>{
+  const p=new URL(url).pathname;
+  if(p==='/auth/v1/user')return Response.json({id:'123e4567-e89b-12d3-a456-426614174001'});
+  if(p==='/rest/v1/rpc/kaiser_pages_read')return Response.json(snapshot);
+  if(p==='/storage/v1/upload/resumable')
+   return Response.json({statusCode:400,error:'InvalidJWT',message:'Invalid Compact JWS',code:'InvalidJWT'},{status:400});
+  throw Error('Unexpected mocked upstream URL '+url);
+ };
+ try{
+  const response=await onRequest({env,request:req('/api/project-files/tus?project=11','POST',{
+   'x-signature':'signed_upload_token','Upload-Length':'10','Upload-Metadata':meta()
+  })});
+  assert.equal(response.status,400);
+  const message=(await response.json()).error;
+  assert.match(message,/InvalidJWT/);
+  assert.match(message,/Invalid Compact JWS/);
+ }finally{globalThis.fetch=old}
 });
