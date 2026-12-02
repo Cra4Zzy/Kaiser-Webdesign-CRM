@@ -180,6 +180,10 @@ export class ResumableProjectUpload {
         this._clear();previous=null;
         ticket=await this._signed();
       }
+      // Old browser sessions target external Storage; never try to resume them through the new proxy.
+      if(ticket.proxy_endpoint&&previous?.location&&!previous.location.startsWith('/api/project-files/tus?')){
+        this._clear();previous=null;
+      }
       let location=null,offset=0;
       if(previous?.location&&previous.path===ticket.path) {
         location=this._url(previous.location,ticket.proxy_endpoint||ticket.endpoint);
