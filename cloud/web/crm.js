@@ -586,7 +586,7 @@ async function projectFilesEditor(id){
   input.disabled=true;
   try {
    if(!uploader||uploader.file!==file){
-    const {ResumableProjectUpload}=await import('/resumable-upload.mjs?v=4');
+    const {ResumableProjectUpload}=await import('/resumable-upload.mjs?v=5');
     uploader=new ResumableProjectUpload({
      file,projectId:id,memberId:actor,maxBytes,
      onProgress:setProgress,
@@ -608,7 +608,7 @@ async function projectFilesEditor(id){
    await refresh();
   } catch(e) {
    if(!uploader?.paused){state.textContent='Upload fehlgeschlagen: '+e.message;uploadStatus.textContent='Upload fehlgeschlagen · '+e.message;}
-   upload.textContent='Fortsetzen';
+   upload.textContent=(bar.value>0?'Fortsetzen':'Erneut versuchen');
   } finally {
    input.disabled=false;
    pause.hidden=true;
