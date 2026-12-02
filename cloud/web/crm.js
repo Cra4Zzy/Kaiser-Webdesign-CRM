@@ -586,13 +586,14 @@ async function projectFilesEditor(id){
   input.disabled=true;
   try {
    if(!uploader||uploader.file!==file){
-    const {ResumableProjectUpload}=await import('/resumable-upload.mjs?v=2');
+    const {ResumableProjectUpload}=await import('/resumable-upload.mjs?v=3');
     uploader=new ResumableProjectUpload({
      file,projectId:id,memberId:actor,maxBytes,
      onProgress:setProgress,
      onState:status=>{
       if(status==='starting'){progress.hidden=false;uploadStatus.textContent='Sicherer Upload wird vorbereitet …';}
       if(status==='uploading'){pause.hidden=false;}
+      if(status==='alternate'){uploadStatus.textContent='Direkter Speicher nicht erreichbar · alternativer Weg wird versucht …';}
       if(status==='paused'){pause.hidden=true;uploadStatus.textContent='Upload pausiert – mit „Fortsetzen“ weiterladen.';}
       if(status==='complete'){pause.hidden=true;bar.value=100;percentage.textContent='100 %';uploadStatus.textContent='Upload abgeschlossen.';}
       if(status==='error'){pause.hidden=true;}
@@ -605,7 +606,7 @@ async function projectFilesEditor(id){
    upload.textContent='Hochladen';
    await refresh();
   } catch(e) {
-   if(!uploader?.paused)state.textContent=e.message;
+   if(!uploader?.paused){state.textContent='Upload fehlgeschlagen: '+e.message;uploadStatus.textContent='Upload fehlgeschlagen · '+e.message;}
    upload.textContent='Fortsetzen';
   } finally {
    input.disabled=false;

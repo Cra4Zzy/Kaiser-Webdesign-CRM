@@ -85,7 +85,7 @@ export async function handleProjectFiles({req,c,session,projects,env={}}){
    let result;try{result=await signed.json()}catch{}
    if(typeof result?.token!=='string'||result.token.length<10||result.token.length>8000)
      throw denied(502,'Der Speicherdienst hat kein gültiges Upload-Ticket geliefert.');
-   return answer({token:result.token,path,bucket:BUCKET,endpoint:directTusEndpoint(c),upload_limit_bytes:maxResumableBytes});
+   return answer({token:result.token,path,bucket:BUCKET,endpoint:directTusEndpoint(c),fallback_endpoint:c.url+'/storage/v1/upload/resumable',upload_limit_bytes:maxResumableBytes});
   }
   if(pathname==='/api/project-files'&&method==='POST'){
    const len=Number(req.headers.get('Content-Length')||0);

@@ -78,6 +78,13 @@ export class ResumableProjectUpload {
     const endpoint=new URL(answer.endpoint);
     if(endpoint.protocol!=='https:' || !/^[a-z0-9-]+\.storage\.supabase\.co$/.test(endpoint.hostname))
       throw Error('Unsichere Speicheradresse abgelehnt.');
+    if(answer.fallback_endpoint){
+      const backup=new URL(answer.fallback_endpoint);
+      const project=endpoint.hostname.slice(0,-'.storage.supabase.co'.length);
+      if(backup.protocol!=='https:'||backup.hostname!==project+'.supabase.co'||
+         backup.pathname!=='/storage/v1/upload/resumable')
+        throw Error('Unsichere alternative Speicheradresse abgelehnt.');
+    }
     return answer;
   }
   _url(location,endpoint) {
@@ -119,14 +126,29 @@ export class ResumableProjectUpload {
       cacheControl:'3600'
     };
     const encoded=Object.entries(metadata).map(([key,value])=>key+' '+bytes64(value)).join(',');
-    const response=await this._send(ticket.endpoint,{
+    const options={
       method:'POST',
       headers:{...this._headers(ticket),'Upload-Length':String(this.file.size),'Upload-Metadata':encoded}
-    });
-    if(response.status!==201)throw Error('Upload konnte nicht gestartet werden (HTTP '+response.status+').');
+    };
+    let endpoint=ticket.endpoint,response;
+    try{response=await this._send(endpoint,options)}
+    catch(e){
+      if(this.paused)throw e;
+      // Some networks block the direct *.storage.supabase.co host. The signed
+      // upload token also works with the regular Supabase project hostname.
+      if(!(e instanceof TypeError)||!ticket.fallback_endpoint)throw e;
+      endpoint=ticket.fallback_endpoint;
+      this.onState('alternate');
+      try{response=await this._send(endpoint,options)}
+      catch(second){throw Error('Supabase Storage nicht erreichbar (direkter und alternativer Endpunkt). '+second.message)}
+    }
+    if(response.status!==201){
+      const error=new Error('Upload konnte nicht gestartet werden (HTTP '+response.status+').');
+      error.status=response.status;throw error;
+    }
     const location=response.headers.get('Location');
     if(!location)throw Error('Der Speicherdienst hat keine Upload-Adresse zurückgegeben.');
-    return this._url(location,ticket.endpoint);
+    return this._url(location,endpoint);
   }
   async start() {
     if(this.running)return;
