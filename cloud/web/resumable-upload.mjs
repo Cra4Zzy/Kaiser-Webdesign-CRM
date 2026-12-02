@@ -159,7 +159,13 @@ export class ResumableProjectUpload {
       catch(second){throw Error('Supabase Storage nicht erreichbar (direkter und alternativer Endpunkt). '+second.message)}
     }
     if(response.status!==201){
-      const error=new Error('Upload konnte nicht gestartet werden (HTTP '+response.status+').');
+      let detail='';
+      try{
+        const body=await response.json();
+        if(typeof body?.error==='string')detail=body.error.slice(0,250);
+        else if(typeof body?.message==='string')detail=body.message.slice(0,250);
+      }catch{}
+      const error=new Error('Upload konnte nicht gestartet werden (HTTP '+response.status+')'+(detail?' · '+detail:'')+'.');
       error.status=response.status;throw error;
     }
     const location=response.headers.get('Location');
